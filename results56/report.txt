@@ -1,0 +1,28 @@
+Original with fallback 40 45 0.9486132400438193
+Combined 51 45 1.1543128799629774
+New views 11 additional cells []
+鱼眼相机/WIN_20261222_09_50_12_Pro.jpg classic 1.115
+鱼眼相机/WIN_20261222_09_50_16_Pro.jpg classic 1.291
+鱼眼相机/WIN_20261222_09_50_33_Pro.jpg classic 1.36
+鱼眼相机/WIN_20261222_09_50_50_Pro.jpg classic 1.264
+鱼眼相机/WIN_20261222_09_51_03_Pro.jpg classic 1.045
+鱼眼相机/WIN_20261222_09_51_38_Pro.jpg classic 0.968
+鱼眼相机/WIN_20261222_09_51_40_Pro.jpg classic 1.091
+鱼眼相机/WIN_20261222_09_51_41_Pro.jpg classic 1.12
+鱼眼相机/WIN_20261222_09_51_50_Pro.jpg classic 0.893
+鱼眼相机/WIN_20261222_09_51_52_Pro.jpg classic 1.148
+鱼眼相机/WIN_20261222_11_58_56_Pro.jpg failed -1
+鱼眼相机/WIN_20261222_11_59_00_Pro.jpg failed -1
+鱼眼相机/WIN_20261222_11_59_08_Pro.jpg classic 1.772
+鱼眼相机/WIN_20261222_11_59_32_Pro.jpg classic 1.424
+鱼眼相机/WIN_20261222_11_59_42_Pro.jpg classic 1.637
+鱼眼相机/WIN_20261222_11_59_51_Pro.jpg classic 1.655
+鱼眼相机/WIN_20261222_11_59_55_Pro.jpg failed -1
+鱼眼相机/WIN_20261222_12_00_03_Pro.jpg failed -1
+鱼眼相机/WIN_20261222_12_00_08_Pro.jpg failed -1
+鱼眼相机/WIN_20261222_12_00_11_Pro.jpg classic 2.377
+鱼眼相机/WIN_20261222_12_00_14_Pro.jpg classic 1.903
+Range [530.971008 253.947739] [1359.66711   970.130493] RMS 0.953656604846869
+Points beyond 400 px: 43 of 2160 max radius 484.4506730170276
+Range [538.609863 245.837738] [1397.23022   983.324951] RMS 1.6942660299386325
+Points beyond 400 px: 59 of 594 max radius 458.06884573081084

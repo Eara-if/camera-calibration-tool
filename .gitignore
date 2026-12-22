@@ -1,0 +1,10 @@
+/鱼眼相机/
+/build*/
+*.zip
+*.jpg
+*.jpeg
+__pycache__/
+.vs/
+.vscode/
+.env*
+/results/*.png
