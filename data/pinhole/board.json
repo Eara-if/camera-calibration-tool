@@ -1,0 +1,9 @@
+{
+  "model": "pinhole",
+  "inner_corner_columns": 9,
+  "inner_corner_rows": 6,
+  "square_size_mm": 23,
+  "image_width_px": 1706,
+  "image_height_px": 1280,
+  "image_count": 45
+}
