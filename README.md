@@ -50,24 +50,3 @@ WSL2 内实际系统为 Ubuntu 24.04.4，使用 g++ 直接链接临时目录展�
 ## 预览边界检查
 
 verify_preview.py 读取首张成功照片的外参，将棋盘网格四个外角投影到新视场，计算距离图像边缘的最小余量，并在实际预览中重检内角点。白色底板超出网格的部分需要另行目视检查。旧版预览使用 119°，新版默认 141°。视场越宽，棋盘在图中占比越小，画面最外侧也会出现透视拉伸。该参数只影响显示，不改变标定值。
-## Desktop application
-
-Use Qt 6 Widgets, OpenCV 4.5+ and CMake with matching compiler architectures.
-In an x64 Visual Studio developer shell, set Qt6_DIR and OpenCV_DIR to the
-directories containing their respective package config files.
-
-~~~powershell
-cmake -S . -B build-gui -DQt6_DIR="$env:Qt6_DIR" -DOpenCV_DIR="$env:OpenCV_DIR"
-cmake --build build-gui --config Release --target calibrator
-windeployqt build-gui/Release/calibrator.exe
-~~~
-
-Place the matching OpenCV runtime DLLs beside the executable. For CLI-only
-builds configure with -DBUILD_GUI=OFF.
-
-Set inner corner counts before import. If you change them after import, click
-Re-detect to update the corners while keeping the same images.
-Select at least three detected images of one resolution. Red warnings use
-median plus 2.5 times the median absolute deviation of per-view RMS.
-Uncheck suspect views and calibrate again. Fisheye exports JSON and pinhole
-exports YAML. Detection runs synchronously with cancellation between images.
