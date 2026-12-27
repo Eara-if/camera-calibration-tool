@@ -8,6 +8,7 @@ int smoke(Window& w,QStringList files){
         w.cols.setValue(8);
     }
     w.importFiles(files);
+    if(w.records.size()!=files.size() || w.table.currentRow()!=0 || w.preview.pixmap().isNull()) return 5;
     std::cout<<"detected "<<w.fit.isEnabled()<<" "<<w.summary.text().toStdString()<<std::endl;
     if(!w.fit.isEnabled()) return 1;
     for(int pass=0;pass<2;++pass){
@@ -21,7 +22,8 @@ int smoke(Window& w,QStringList files){
             w.preview.pixmap().save(QString("test%1-%2-%3.png").arg(w.model.currentIndex()).arg(pass).arg(i));
         }
         w.exportFile(QString("test%1-%2").arg(w.model.currentIndex()).arg(pass)+(w.fishModel()?".json":".yml"));
-        for(int i:w.result.indices){
+        const auto indices=w.result.indices;
+        for(int i:indices){
             auto& a=w.records[i];
             std::cout<<i<<" "<<a.error<<" "<<a.outlier<<std::endl;
             if(!pass && a.outlier){
@@ -41,6 +43,7 @@ int smoke(Window& w,QStringList files){
 }
 int main(int argc,char** argv){
     QApplication app(argc,argv);
+    app.setStyle("Fusion");
     const auto args=app.arguments();
     if(args.size()!=2 || (args[1]!="normal" && args[1]!="fish")){
         std::cerr<<"Usage: smoke normal|fish (run from the sample image directory)\n";

@@ -1,44 +1,12 @@
-#include "member_c.hpp"
+#include "pinhole_calibrator.hpp"
+#include "corner_detector.hpp"
+#include "outlier_detector.hpp"
 #include <QtWidgets>
 #include <algorithm>
 #include <cmath>
 #include <sstream>
 #include <iomanip>
 using namespace fish;
-
-CalibrationResult pinhole(std::vector<ImageRecord>& images, cv::Size board, double square) {
-    CalibrationResult r;
-    r.board=board;
-    r.square=square;
-    std::vector<cv::Point3f> grid;
-    for(int y=0;y<board.height;++y)
-        for(int x=0;x<board.width;++x) grid.emplace_back(x*square,y*square,0);
-    std::vector<std::vector<cv::Point2f>> points;
-    for(int i=0;i<int(images.size());++i) {
-        auto& a=images[i];
-        if(!a.enabled || !a.detected) continue;
-        r.size=a.size;
-        points.push_back(a.corners);
-        r.indices.push_back(i);
-    }
-    if(points.size()<3) throw std::runtime_error("Select at least three detected boards.");
-    std::vector<std::vector<cv::Point3f>> objects(points.size(),grid);
-    r.rms=cv::calibrateCamera(objects,points,r.size,r.K,r.D,r.rotations,r.translations);
-    for(size_t i=0;i<points.size();++i) {
-        std::vector<cv::Point2f> projected;
-        cv::projectPoints(grid,r.rotations[i],r.translations[i],r.K,r.D,projected);
-        double e=cv::norm(projected,points[i])/std::sqrt(double(grid.size()));
-        images[r.indices[i]].error=e;
-        r.errors.push_back(e);
-        r.average+=e/points.size();
-    }
-    return r;
-}
-
-double median(std::vector<double> values) {
-    std::sort(values.begin(),values.end());
-    return (values[values.size()/2]+values[(values.size()-1)/2])/2;
-}
 
 class Window : public QWidget {
     friend int smoke(Window&,QStringList);
@@ -53,7 +21,15 @@ class Window : public QWidget {
     QSpinBox cols,rows;
     QDoubleSpinBox square,balance;
     QTableWidget table;
-    QLabel preview,summary;
+    QLabel preview,summary,metrics;
+    QPixmap source;
+    void scalePreview(){
+        if(!source.isNull()) preview.setPixmap(source.scaled(preview.size(),Qt::KeepAspectRatio,Qt::SmoothTransformation));
+    }
+    bool eventFilter(QObject* obj,QEvent* event) override {
+        if(obj==&preview && event->type()==QEvent::Resize) scalePreview();
+        return QWidget::eventFilter(obj,event);
+    }
     QPushButton save{"Export parameters"};
     cv::Size board() const { return {cols.value(),rows.value()}; }
     bool fishModel() const { return model.currentIndex()==1; }
@@ -75,15 +51,20 @@ class Window : public QWidget {
         balance.setEnabled(view.currentIndex()==2 && save.isEnabled());
         int used=std::count_if(records.begin(),records.end(),[](const auto& a){return a.enabled && a.detected;});
         fit.setEnabled(used>=3);
+        metrics.setText(save.isEnabled()?QString("RMS   %1 px      Coverage   %2%").arg(result.rms,0,'f',3).arg(coverage.coverage*100,0,'f',1)
+            :QString("%1 / %2 selected").arg(used).arg(table.rowCount()));
+        for(int k:{2,3}) static_cast<QStandardItemModel*>(view.model())->item(k)->setEnabled(save.isEnabled());
         if(!save.isEnabled()){
-            if(view.currentIndex()>1) view.setCurrentIndex(1);
+            if(view.currentIndex()>1) {QSignalBlocker guard(view);view.setCurrentIndex(1);}
             summary.setText(QString("%1 of %2 selected   |   Minimum 3 detected boards").arg(used).arg(table.rowCount()));
         }
         for(int i=0;i<table.rowCount();++i) {
             auto& a=records[i];
             auto item=table.item(i,1);
-            item->setText(!a.detected?"No corners":!a.enabled?"Excluded":a.outlier?"Outlier":"Detected");
-        item->setForeground(a.outlier?QBrush(Qt::red):table.palette().text());
+            item->setText(!a.detected?"No corners":!a.enabled?"Excluded":a.outlier?"Review":"Ready");
+            item->setForeground(QBrush(QColor(a.outlier?"#b23917":a.enabled?"#08665e":"#586679")));
+            item->setBackground(QBrush(QColor(a.outlier?"#ffeadb":a.enabled?"#eef9f6":"#f4f6f8")));
+            table.item(i,2)->setTextAlignment(Qt::AlignCenter);
             table.item(i,2)->setText(a.error<0?"-":QString::number(a.error,'f',3));
         }
         showImage();
@@ -95,9 +76,10 @@ class Window : public QWidget {
         refresh();
     }
     void showImage() {
+        source=QPixmap();
         preview.clear();
         int i=table.currentRow();
-        if(i<0){preview.setText("Import checkerboard images to begin\nSet the inner corner counts first");return;}
+        if(i<0 || i>=int(records.size())){preview.setText("Import checkerboard images to begin\nSet the inner corner counts first");return;}
         try {
             cv::Mat img=read(i);
             auto& a=records[i];
@@ -107,10 +89,11 @@ class Window : public QWidget {
                 if(result.K.empty()){preview.setText("Calibrate first");return;}
                 if(view.currentIndex()==3) img=coverage.heatmap;
                 else if(fishModel()) img=FisheyeCalibrator::rectify(img,result,balance.value());
-                else {cv::Mat dst; cv::undistort(img,dst,result.K,result.D);img=dst;}
+                else img=pinhole::PinholeCalibrator::rectify(img,result);
             }
             QImage q(img.data,img.cols,img.rows,int(img.step),QImage::Format_BGR888);
-            preview.setPixmap(QPixmap::fromImage(q).scaled(preview.size(),Qt::KeepAspectRatio,Qt::SmoothTransformation));
+            source=QPixmap::fromImage(q);
+            scalePreview();
         } catch(const std::exception& e){preview.setText(e.what());}
     }
     void run() {
@@ -119,17 +102,18 @@ class Window : public QWidget {
             if(std::count_if(records.begin(),records.end(),[](const auto& a){return a.enabled && a.detected;})<3)
                 throw std::runtime_error("Select at least three detected boards.");
             auto next=fishModel()?FisheyeCalibrator::fit(records,board(),square.value()):
-                                  pinhole(records,board(),square.value());
+                                  pinhole::PinholeCalibrator::fit(records,board(),square.value());
             coverage=CoverageAnalyzer::analyze(records,next.size);
-            double mid=median(next.errors);
-            auto deviations=next.errors;
-            for(auto& e:deviations) e=std::abs(e-mid);
-            double limit=mid+2.5*median(deviations);
-            for(auto& a:records) a.outlier=a.error>limit;
+            const auto report=pinhole::OutlierDetector::evaluate(records,next);
             result=next;
             std::ostringstream s;
-            s<<std::fixed<<std::setprecision(3)<<next.indices.size()<<" views    |    RMS "<<next.rms<<" px    |    Mean "<<next.average<<" px    |    Coverage "<<coverage.coverage*100<<"%    |    Review above "<<limit<<" px";
-            s<<"\nfx "<<next.K.at<double>(0,0)<<"    fy "<<next.K.at<double>(1,1)<<"    cx "<<next.K.at<double>(0,2)<<"    cy "<<next.K.at<double>(1,2)<<"\nD "<<next.D.reshape(1,1);
+            s<<std::fixed<<std::setprecision(3)<<next.indices.size()<<" views    |    RMS "<<next.rms<<" px    |    Mean "<<next.average<<" px    |    Coverage "<<coverage.coverage*100<<"%";
+            if(report.thresholdPx) s<<"    |    "<<report.indices.size()<<" flagged above "<<*report.thresholdPx<<" px";
+            else s<<"    |    Need 5 views for outlier review";
+            s<<"\nfx "<<next.K.at<double>(0,0)<<"    fy "<<next.K.at<double>(1,1)<<"    cx "<<next.K.at<double>(0,2)<<"    cy "<<next.K.at<double>(1,2)<<"\nD ";
+            auto distortion=next.D.reshape(1,1);
+            s<<std::setprecision(6);
+            for(int i=0;i<distortion.cols;++i) s<<distortion.at<double>(0,i)<<"  ";
             if(!coverage.warnings.empty()){
                 s<<"\nLow coverage: ";
                 for(auto& warning:coverage.warnings) s<<warning.substr(warning.find(':')+1)<<"  ";
@@ -140,6 +124,8 @@ class Window : public QWidget {
     }
 public:
     Window() {
+        model.setMinimumWidth(110);
+        view.setMinimumWidth(155);
         setWindowTitle("Camera Calibration Tool");
         resize(1160,780);
         summary.setMinimumHeight(96);
@@ -152,6 +138,7 @@ public:
             QPushButton:disabled { color:#778899; background:#e4ebf1; }
             QPushButton#primary:enabled { background:#086b73; color:white; font-weight:bold; }
             QPushButton#primary:hover { background:#08535b; }
+            QTableWidget::item { padding:3px; }
             QTableWidget { background:white; selection-background-color:#cde8f7; selection-color:#102f48; border:1px solid #ccd9e4; }
             QHeaderView::section { background:#e3ecf4; padding:6px; border:none; }
             QLabel#canvas { background:#142738; color:#d3e5f1; border-radius:7px; }
@@ -159,7 +146,20 @@ public:
         fit.setObjectName("primary");
         preview.setObjectName("canvas");
         auto layout=new QVBoxLayout(this);
+        layout->setContentsMargins(18,14,18,16);
+        layout->setSpacing(12);
+        auto heading=new QHBoxLayout;
+        auto title=new QLabel("Camera calibration");
+        title->setStyleSheet("font: bold 16pt 'Segoe UI';");
+        metrics.setMinimumWidth(340);
+        metrics.setAlignment(Qt::AlignRight|Qt::AlignVCenter);
+        metrics.setStyleSheet("color:#086b73; font-weight:bold;");
+        heading->addWidget(title);
+        heading->addStretch();
+        heading->addWidget(&metrics);
+        layout->addLayout(heading);
         auto bar=new QHBoxLayout;
+        bar->setSpacing(10);
         layout->addLayout(bar);
         model.addItems({"Pinhole","Fisheye"});
         view.addItems({"Original","Corners","Undistorted","Coverage"});
@@ -167,7 +167,9 @@ public:
         cols.setValue(9); rows.setValue(6);
         square.setRange(.01,10000);square.setValue(25);
         balance.setRange(0,1);balance.setSingleStep(.1);
+        bar->addWidget(new QLabel("Lens"));
         bar->addWidget(&model);
+        bar->addStretch();
         for(auto pair:std::initializer_list<std::pair<QString,QWidget*>>{
             {"Inner columns",&cols},{"Rows",&rows},{"Square (mm)",&square}}){
             bar->addWidget(new QLabel(pair.first));bar->addWidget(pair.second);
@@ -182,7 +184,17 @@ public:
         table.horizontalHeader()->setSectionResizeMode(0,QHeaderView::Stretch);
         table.setEditTriggers(QAbstractItemView::NoEditTriggers);
         table.setSelectionBehavior(QAbstractItemView::SelectRows);
+        table.setShowGrid(false);
+        table.verticalHeader()->hide();
+        table.setMinimumWidth(350);
+        table.setColumnWidth(1,99);
+        table.horizontalHeader()->setSectionResizeMode(2,QHeaderView::ResizeToContents);
+        table.setSelectionMode(QAbstractItemView::SingleSelection);
+        split->setChildrenCollapsible(false);
+        split->setHandleWidth(11);
         split->addWidget(&table);
+        preview.installEventFilter(this);
+        summary.setStyleSheet("background:white; border:1px solid #d7e1eb; border-radius:7px; padding:9px;");
         preview.setMinimumSize(400,250);
         preview.setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
         preview.setAlignment(Qt::AlignCenter);
@@ -193,7 +205,13 @@ public:
         layout->addWidget(&summary);
         auto actions=new QHBoxLayout;
         layout->addLayout(actions);
-        actions->addWidget(&load);actions->addWidget(&fit);actions->addWidget(&view);actions->addWidget(&save);
+        actions->addWidget(&load);
+        actions->addWidget(&fit);
+        for(auto button:{&load,&retry,&fit,&save}) button->setMinimumWidth(148);
+        actions->addStretch();
+        actions->addWidget(new QLabel("Preview"));
+        actions->addWidget(&view);
+        actions->addWidget(&save);
         connect(&load,&QPushButton::clicked,this,[this]{
             auto files=QFileDialog::getOpenFileNames(this,"Select boards",{},"Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff)");
             if(files.empty()) return;
@@ -237,6 +255,7 @@ public:
 private:
     void importFiles(QStringList files){
             QSignalBlocker block(table);
+            QSignalBlocker lockView(view);
             resetResult();
             paths=files;records.clear();table.setRowCount(0);
             QProgressDialog progress("Detecting boards","Cancel",0,files.size(),this);
@@ -253,17 +272,9 @@ private:
                     thumb=QPixmap::fromImage(QImage(img.data,img.cols,img.rows,int(img.step),QImage::Format_BGR888).scaledToWidth(64));
                     if(!records.empty() && a.size!=records.front().size)
                         throw std::runtime_error("Different resolution");
-                    a.detected=cv::findChessboardCornersSB(img,board(),a.corners);
-                    a.method=a.detected?"SB":"failed";
-                    if(!a.detected){
-                        cv::Mat gray;
-                        cv::cvtColor(img,gray,cv::COLOR_BGR2GRAY);
-                        if(cv::findChessboardCorners(gray,board(),a.corners)){
-                            cv::cornerSubPix(gray,a.corners,{5,5},{-1,-1},{3,30,.01});
-                            a.detected=true;
-                            a.method="classic";
-                        }
-                    }
+                    cv::Mat gray;
+                    cv::cvtColor(img,gray,cv::COLOR_BGR2GRAY);
+                    pinhole::CornerDetector::detect(gray,board(),a);
                 } catch(const std::exception& e){QMessageBox::warning(this,files[i],e.what());continue;}
                 a.enabled=a.detected;
                 int j=records.size();
@@ -280,7 +291,7 @@ private:
             }
             paths=paths.mid(0,records.size());
             retry.setEnabled(!paths.empty());
-            if(!records.empty()) table.selectRow(0);
+            if(!records.empty()) table.setCurrentCell(0,0);
             view.setCurrentIndex(1);
             resetResult();
     }
@@ -302,6 +313,7 @@ private:
 #ifndef GUI_TEST
 int main(int argc,char** argv){
     QApplication app(argc,argv);
+    app.setStyle("Fusion");
     Window window;
     window.show();
     return app.exec();

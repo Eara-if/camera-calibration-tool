@@ -96,7 +96,8 @@ builds configure with -DBUILD_GUI=OFF.
 
 Set inner corner counts before import. If you change them after import, click
 Re-detect to update the corners while keeping the same images.
-Select at least three detected images of one resolution. Red warnings use
-median plus 2.5 times the median absolute deviation of per-view RMS.
+Select at least three detected images of one resolution. With five or more views,
+the desktop app marks images for review when their RMS exceeds the median
+plus the larger of 0.001 px and 4.4478 times the median absolute deviation.
 Uncheck suspect views and calibrate again. Fisheye exports JSON and pinhole
 exports YAML. Detection runs synchronously with cancellation between images.
