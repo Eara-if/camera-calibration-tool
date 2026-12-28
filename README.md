@@ -1,103 +1,100 @@
 # Camera Calibration Tool · 普通镜头与鱼眼标定
 
-本项目使用 C++ 和 OpenCV 实现普通镜头与鱼眼标定。两种模型均已有可独立运行的命令行程序，Qt 界面待联调。[A/B/C 接口约定](INTERFACES.md)
+使用 C++17、OpenCV 4 和 Qt 6。桌面端和命令行共用角点检测入口、输入检查、误差统计、覆盖分析、离群复核与导出。普通镜头和鱼眼分别使用独立的相机模型求解、投影和去畸变。
 
-## 成员 B · 普通镜头标定与离群提示
+![鱼眼原图与去畸变预览](examples/fisheye/extended_56/comparison.png)
 
-普通镜头流程支持棋盘格角点检测、标定、逐图重投影误差计算、去畸变预览和离群提示。基准数据共 45 张照片，使用 9 × 6 个内角点，方格边长 23 mm。43 张参与标定，总体重投影 RMS 为 1.019 px，0 张触发离群提示。[标定结果](results_pinhole_review/result.json) · [去畸变预览](results_pinhole_review/rectified.png)
+## 基准数据
 
-在 Ubuntu 安装 CMake、C++17 编译器和 OpenCV 开发库后，从项目根目录执行以下命令。先把组内共享的 45 张 JPG 放到 `data/pinhole/`；最后一条命令的第二个参数须为新的输出目录。
+| 镜头 | 输入 / 参与 | 内角点 | 方格边长 | 训练 RMS | 结果 |
+| --- | ---: | --- | --- | ---: | --- |
+| 普通镜头 | 45 / 43 | 9 × 6 | 23 mm | 1.019 px | [参数](examples/pinhole/baseline/result.json) · [校正图](examples/pinhole/baseline/rectified.png) |
+| 鱼眼 | 56 / 51 | 9 × 6 | 1 格 | 1.154 px | [参数](examples/fisheye/extended_56/result.json) · [覆盖](examples/fisheye/extended_56/coverage.png) · [分布](examples/fisheye/extended_56/distribution.png) |
 
-```bash
-cmake -S . -B build
-cmake --build build --target pinhole_detect
-./build/pinhole_detect data/pinhole pinhole_run_1 9 6 23
-```
+以上是历史实拍结果，原图由组内共享。鱼眼基准中 22 张直接检出、13 张重映射后检出、16 张由传统检测检出。旧版鱼眼导出未执行离群判断，保留原始文件供核对。新版按同一组逐图误差计算，阈值约 2.239 px，1 张达到 2.377 px，提示复核但仍参与拟合。两组镜头使用不同数据，训练 RMS 不能直接说明哪种模型更好。
 
-要复核可疑照片，可在命令末尾追加 `--review`。答辩时可用 `--synthetic-demo` 在角点副本中注入偏移，演示确认排除后的重标定。[合成异常演示](SYNTHETIC_DEMO.md) · [图片数量与采样姿态对比实验](results_pinhole_experiment/REPORT.md)
+## 编译与测试
 
-### 复现实验与运行回归测试
+从项目根目录运行。Ubuntu 24.04 需要 CMake、C++17 编译器、OpenCV 4 开发库（`libopencv-dev`），桌面版另需 `qt6-base-dev` 和 Qt 平台插件。建议使用 OpenCV 4.6。无原图也能运行以下测试。
 
-在项目根目录运行以下命令。回归测试使用合成角点，可以独立运行。最后一行使用上述 45 张照片重跑五组实验，输出目录须为新目录。
-
-```bash
-cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build --target pinhole_experiment pinhole_test
-(cd build && ctest --output-on-failure -R '^pinhole_calibration$')
-./build/pinhole_experiment data/pinhole experiment_run_1
-```
-
-## 成员 C · 鱼眼标定与覆盖分析
-
-鱼眼模块支持标定、去畸变、覆盖分析和 JSON 导出。
-
-![原图与校正预览](results56/comparison.png)
-
-56 张输入中有 51 张检出完整棋盘，训练 RMS 为 1.154 px。当前预览使用 141° 水平视场，保留了首张标定板的完整外框。
-
-[标定参数](results56/result.json) · [覆盖热力图](results56/coverage.png) · [角点分布](results56/distribution.png) · [逐图检测记录](results56/report.txt)
-
-原始照片未纳入版本控制。复现整批标定需自行放入本地照片，验证已提交的结果只需运行下方三个 Python 命令。
-
-### 鱼眼模块编译与复现
-
-使用 C++17、CMake 3.16+ 和 OpenCV 4.6 开发库。Ubuntu 安装完整 libopencv-dev 后在项目根目录运行
+**命令行版**
 
 ```bash
-cmake -S . -B build
+cmake -S . -B build -DBUILD_GUI=OFF -DBUILD_TESTING=ON
 cmake --build build -j
-./build/fish 鱼眼相机 results56 9 6 1 1.0
-python3 verify.py results56/result.json
-python3 compare.py
-python3 verify_preview.py results56
+(cd build && ctest --output-on-failure)
 ```
 
-最后三步为可选的独立复算，依赖 NumPy 和 opencv-python。参数依次为输入目录、独立输出目录、内角点列数与行数、方格边长、Balance。重复使用输出目录会覆盖同名结果。边长 1 表示以格为单位。实测边长以毫米传入时，tvec 单位为毫米。Windows 原生构建时建议使用英文相对目录名，命令行参数的中文编码未验证。
+**桌面版**
 
-### 鱼眼模块 Qt 接入
+```bash
+cmake -S . -B build-gui -DBUILD_GUI=ON -DBUILD_TESTING=ON
+cmake --build build-gui -j
+(cd build-gui && ctest --output-on-failure)
+./build-gui/calibrator
+```
 
-通过 add_subdirectory 引入本目录，链接 member_c，包含 member_c.hpp。所有接口位于 fish 命名空间。main.cpp 仅用于独立演示。A、B 可将原图像素坐标按棋盘行序写入 ImageRecord.corners，设置 size、detected、enabled 和 path。
+普通镜头测试使用合成角点。鱼眼测试从历史 JSON 读取原图角点，重新拟合并校验覆盖、离群判断和两种导出格式。桌面测试用合成棋盘图检查导入、排除、重算、切换模型、重检和导出。Qt 测试使用 offscreen 平台插件。
 
-1. FisheyeCalibrator::fit(records, {9,6}, square) 返回 K、D、外参和逐图 RMS，同时回填 error。indices 对应 records 的下标。未使用的记录 error 为 -1。仅处理启用且检测成功的图，不依据 outlier 自动剔除。捕获 std::exception 展示错误。
-2. CoverageAnalyzer::analyze(records, result.size) 返回 BGR 热力图、网格计数、覆盖比例与提示。16×9 全幅网格内至少有一个角点即计为覆盖。四角各取 4×3、中心取 4×3、边缘各取一行或一列。区域内覆盖不足一半时提示。黑边计入分母，覆盖率不能直接解释为有效视场的覆盖率。
-3. FisheyeCalibrator::rectify(image, result, balance) 输出同尺寸透视图。Balance 在 0 到 1 之间线性映射至 95° 到 141° 水平视场。命令行默认使用 1.0，让本批首张预览保留标定板四角。这个范围针对圆形鱼眼自定义，其他姿态的照片仍需检查边框。黑边使本批数据的 OpenCV 自动视场估算出现严重拉伸。
-4. ResultExporter::save(path, result, coverage, records) 使用与标定时顺序一致的记录导出 JSON。矩阵按 OpenCV 行优先 data 存储。变更启用状态后重新标定并计算覆盖。
+**Windows 桌面版**
 
-### 首批测试（保留在 results，旧版检测器）
+Qt、OpenCV 和编译器须使用相同架构及兼容工具链。使用 x64 Visual Studio 开发终端时，设置 `Qt6_DIR` 和 `OpenCV_DIR` 指向对应 CMake 配置目录。
 
-WSL2 内实际系统为 Ubuntu 24.04.4，使用 g++ 直接链接临时目录展开的 OpenCV 4.6.0 库完成编译运行。Windows 使用 Python OpenCV 4.12 复算投影与网格。CMake 路径、Windows 原生 C++、Qt 和普通镜头联调未验证。
-
-40 张 1920×1080 JPG 中 22 张直接检出，8 张经粗校正恢复并回到原图进行亚像素定位，其余 10 张保留在 JSON 中。首次成功检出的图用于预览。固定偏斜，重算外参，开启条件数检查，最多迭代 100 次，精度 1e-8。初始焦距从图宽的 25% 开始，失败时重试其他初值。
-
-四个自由畸变系数的训练 RMS 为 0.8697 px。由于角点集中在中心，最终固定 k3、k4 为零，减少外围外推的自由度，训练 RMS 为 0.8721 px。该指标只反映参与拟合的棋盘点。缺少边缘独立验证图，不能据此声称全视场达到亚像素精度。补拍时将棋盘移向有效成像圆的上下左右及斜向边缘，保留完整白边，避免反光和模糊。另留几张直线场景作独立检查。
-
-
-### 56 张复测（results56）
-
-本次在 main.cpp 增加多尺度传统棋盘检测作为后备，并在原分辨率细化角点。Ubuntu C++ 检出 51 张，Windows verify.py 复核 2754 点通过。compare.py 按首批文件名分组，用相同新版算法重算。首批 40 张全部检出，训练 RMS 0.949 px，合并新增的 11 张后 RMS 1.154 px。两者均覆盖 45/144 格。距画面中心超过 400 px 的角点由 43 增至 102。400 px 是本次对比参考值。新增照片主要加密左右及下方，顶部仍稀疏。未主动剔除高误差样本。详细结果见 results56/report.txt。复算 JSON 无需原图。
-
-### 预览边界检查
-
-verify_preview.py 读取首张成功照片的外参，将棋盘网格四个外角投影到新视场，计算距离图像边缘的最小余量，并在实际预览中重检内角点。白色底板超出网格的部分需要另行目视检查。旧版预览使用 119°，新版默认 141°。视场越宽，棋盘在图中占比越小，画面最外侧也会出现透视拉伸。该参数只影响显示，不改变标定值。
-## Desktop application
-
-Use Qt 6 Widgets, OpenCV 4.5+ and CMake with matching compiler architectures.
-In an x64 Visual Studio developer shell, set Qt6_DIR and OpenCV_DIR to the
-directories containing their respective package config files.
-
-~~~powershell
-cmake -S . -B build-gui -DQt6_DIR="$env:Qt6_DIR" -DOpenCV_DIR="$env:OpenCV_DIR"
+```powershell
+cmake -S . -B build-gui -DBUILD_GUI=ON -DQt6_DIR="$env:Qt6_DIR" -DOpenCV_DIR="$env:OpenCV_DIR"
 cmake --build build-gui --config Release --target calibrator
 windeployqt build-gui/Release/calibrator.exe
-~~~
+```
 
-Place the matching OpenCV runtime DLLs beside the executable. For CLI-only
-builds configure with -DBUILD_GUI=OFF.
+将匹配的 OpenCV DLL 放到可执行文件旁。Windows 原生命令行建议使用英文相对路径。
 
-Set inner corner counts before import. If you change them after import, click
-Re-detect to update the corners while keeping the same images.
-Select at least three detected images of one resolution. With five or more views,
-the desktop app marks images for review when their RMS exceeds the median
-plus the larger of 0.001 px and 4.4478 times the median absolute deviation.
-Uncheck suspect views and calibrate again. Fisheye exports JSON and pinhole
-exports YAML. Detection runs synchronously with cancellation between images.
+## 使用方法
+
+**桌面版**　选择 Pinhole 或 Fisheye，设置内角点列数、行数和方格边长，导入同分辨率照片。至少勾选 3 张检测成功的图片，点击 Calibrate selected。更改镜头或内角点数后，点击 Re-detect 重新检测。取消勾选可疑图片后重新标定。可预览角点、去畸变图和覆盖热力图，导出 JSON 或 YAML。
+
+普通镜头默认 23 mm。鱼眼默认 `1 grid`，表示长度按格计。若已知实际边长，输入毫米数，平移向量随之使用毫米。鱼眼 Balance 默认为 1.0，0 到 1 对应 95° 到 141° 水平预览视场，仅影响显示。
+
+**命令行版**　将原图分别放入 `data/pinhole/`、`data/fisheye/`，支持 JPG、JPEG、PNG，忽略扩展名大小写。每次使用新的输出目录，以免覆盖旧结果。采样实验使用原项目的普通镜头数据，要求恰好 43 张有效视图。
+
+```bash
+./build/pinhole_detect data/pinhole runs/pinhole_01 9 6 23
+./build/fish data/fisheye runs/fisheye_01 9 6 1 1.0
+./build/pinhole_experiment data/pinhole runs/sampling_01
+```
+
+- 普通镜头省略边长时仅检测。提供边长后可以追加 `--review` 逐张确认剔除，或用 `--synthetic-demo` 做[合成异常演示](docs/SYNTHETIC_DEMO.md)。
+- 鱼眼参数依次为输入、输出、内角点列数、行数、方格边长、Balance。省略边长或传 1 表示按格计，其余正数按毫米计。鱼眼命令行仅提示复核，手动剔除可用桌面版完成。
+- 两个入口的标定参数均由同一导出器写出。详见[接口与字段](docs/INTERFACES.md)。
+
+## 复算与对比
+
+安装 Python 的 NumPy 和 opencv-python。下面的命令只需已提交的历史数据，分布图写到 `runs/comparison/`。
+
+```bash
+python scripts/verify.py examples/fisheye/initial_40/result.json
+python scripts/verify.py examples/fisheye/extended_56/result.json
+python scripts/verify_preview.py examples/fisheye/extended_56
+python scripts/compare.py
+```
+
+`verify.py` 也支持两个模型新版导出的 JSON。历史普通镜头 JSON 缺少角点，无法直接复算投影。`compare.py` 可用 `--initial` 和 `--extended` 指定两份鱼眼 JSON，用 `--output` 指定分布图路径。
+
+有原图时，可以用桌面测试程序重读同一批照片，核对检测方法、角点、误差和离群标记。使用上面生成的常规标定结果，保持运行目录不变，输出文件须为新文件。
+
+```bash
+QT_QPA_PLATFORM=offscreen ./build-gui/smoke compare runs/pinhole_01/result.json runs/gui_pinhole.json
+QT_QPA_PLATFORM=offscreen ./build-gui/smoke compare runs/fisheye_01/result.json runs/gui_fisheye.json
+```
+
+## 项目结构
+
+| 目录 | 内容 |
+| --- | --- |
+| `src/calibration/` | 公共数据类型、检测、两套标定器、质量分析、图像读写与导出 |
+| `src/cli/`、`src/gui/` | 命令行入口和 Qt 桌面程序 |
+| `tests/`、`scripts/` | C++ 回归测试和 Python 独立复算 |
+| `experiments/` | 普通镜头采样实验 |
+| `examples/` | 已归档的参数、预览、实验数据和报告 |
+| `data/`、`runs/` | 本地原图和运行输出，原图及输出不提交 |
+
+[普通镜头采样实验](examples/pinhole/sampling/REPORT.md) · [鱼眼两批数据分析](docs/FISHEYE.md) · [代码与结果迁移表](docs/MIGRATION.md)

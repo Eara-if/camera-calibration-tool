@@ -1,5 +1,9 @@
-/鱼眼相机/
 /build*/
+/runs/
+/data/pinhole/*
+!/data/pinhole/board.json
+/data/fisheye/
+/鱼眼相机/
 *.zip
 *.jpg
 *.jpeg
@@ -7,4 +11,3 @@ __pycache__/
 .vs/
 .vscode/
 .env*
-/results/*.png
