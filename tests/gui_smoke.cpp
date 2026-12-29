@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "correction_dialog.hpp"
 #include "image_io.hpp"
 #include <iostream>
 #include <cmath>
@@ -21,6 +22,20 @@ static QStringList syntheticBoards(const QTemporaryDir &dir) {
         calibration::writeImage(std::filesystem::u8path(paths.last().toStdString()), frame);
     }
     return paths;
+}
+
+static bool correctPhoto(const QString &file, const QString &photo, bool fisheye) {
+    const auto profile = correction::loadProfile(file);
+    const auto original = cv::imread(photo.toStdString(), cv::IMREAD_COLOR);
+    const auto corrected = profile.rectify(original, calibration::defaultBalance);
+    if (profile.fisheye != fisheye || original.size() != corrected.size())
+        return false;
+    try {
+        profile.rectify(original.colRange(0, original.cols - 1), calibration::defaultBalance);
+        return false;
+    } catch (const std::runtime_error &) {
+        return true;
+    }
 }
 
 int smoke(Window &w, QStringList files) {
@@ -94,6 +109,8 @@ int smoke(Window &w, QStringList files) {
                 !data["images"][1]["rvec"].empty() || int(data["images"][2]["index"]) != 2 ||
                 data["images"][2]["rvec"].empty())
                 return 16;
+            if (!correctPhoto(path, files[1], false))
+                return 26;
         }
         w.model.setCurrentIndex(1);
         if (w.square.value() != 0 || w.save.isEnabled() || w.fit.isEnabled() || !w.retry.isEnabled() ||
@@ -111,6 +128,9 @@ int smoke(Window &w, QStringList files) {
     if (w.fishModel()) {
         w.cols.setValue(8);
     }
+    if (files.size() < 4)
+        return 1;
+    const QString heldOut = files.takeLast();
     w.importFiles(files);
     if (w.records.size() != files.size() || w.table.currentRow() != 0 || w.preview.pixmap().isNull())
         return 5;
@@ -130,8 +150,14 @@ int smoke(Window &w, QStringList files) {
             w.preview.pixmap().save(
                 QString("test%1-%2-%3.png").arg(w.model.currentIndex()).arg(pass).arg(i));
         }
-        w.exportFile(QString("test%1-%2").arg(w.model.currentIndex()).arg(pass) +
-                     (w.fishModel() ? ".json" : ".yml"));
+        QTemporaryDir exportDir;
+        if (!exportDir.isValid())
+            return 27;
+        const auto path = exportDir.filePath(w.fishModel() ? "fisheye.json" : "pinhole.yml");
+        w.exportFile(path);
+        if (!correctPhoto(path, heldOut, w.fishModel()))
+            return 28;
+        std::cout << "Corrected held-out photo " << heldOut.toStdString() << std::endl;
         const auto indices = w.result.indices;
         for (int i : indices) {
             auto &a = w.records[i];
@@ -143,12 +169,13 @@ int smoke(Window &w, QStringList files) {
         }
     }
     if (w.fishModel()) {
-        for (int i = 0; i < int(w.records[0].corners.size()); ++i)
-            w.records[0].corners[i].x += (i % 2 ? 3 : -3);
+        auto &injected = w.records.at(w.result.indices.front());
+        for (int i = 0; i < int(injected.corners.size()); ++i)
+            injected.corners[i].x += (i % 2 ? 3 : -3);
         w.fit.click();
-        std::cout << "Injected error " << w.records[0].error << " flagged " << w.records[0].outlier
+        std::cout << "Injected error " << injected.error << " flagged " << injected.outlier
                   << std::endl;
-        if (!w.records[0].outlier)
+        if (!injected.outlier)
             return 4;
     }
     return 0;

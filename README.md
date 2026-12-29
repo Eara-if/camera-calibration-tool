@@ -40,6 +40,10 @@ cmake --build build-gui -j
 
 Qt、OpenCV 和编译器须使用相同架构及兼容工具链。使用 x64 Visual Studio 开发终端时，设置 `Qt6_DIR` 和 `OpenCV_DIR` 指向对应 CMake 配置目录。
 
+Choose **Correct a new photo** in the desktop app to import an exported YAML
+or JSON calibration. Open a photo taken with the same camera, lens settings,
+and resolution to compare the original and corrected views side by side.
+
 ```powershell
 cmake -S . -B build-gui -DBUILD_GUI=ON -DQt6_DIR="$env:Qt6_DIR" -DOpenCV_DIR="$env:OpenCV_DIR"
 cmake --build build-gui --config Release --target calibrator

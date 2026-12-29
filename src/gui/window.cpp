@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "correction_dialog.hpp"
 #include "fisheye_calibrator.hpp"
 #include "coverage_analyzer.hpp"
 #include "image_io.hpp"
@@ -207,6 +208,12 @@ Window::Window() {
     heading->addWidget(title);
     heading->addStretch();
     heading->addWidget(&metrics);
+    auto *correct = new QPushButton("Correct a new photo...");
+    heading->addWidget(correct);
+    connect(correct, &QPushButton::clicked, this, [this] {
+        correction::Dialog dialog(this);
+        dialog.exec();
+    });
     layout->addLayout(heading);
     auto bar = new QHBoxLayout;
     bar->setSpacing(10);
